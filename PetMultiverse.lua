@@ -1,4 +1,4 @@
--- PET MULTIVERSE HUB v0.5
+-- PET MULTIVERSE HUB v0.6
 -- Rank task detector + cautious Rank Rewards auto-claim.
 -- Objective completion is not automated until the game's actual UI controls are verified.
 
@@ -29,7 +29,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -55, 0, 40)
 title.Position = UDim2.fromOffset(12, 0)
 title.BackgroundTransparency = 1
-title.Text = "PET MULTIVERSE HUB  v0.5"
+title.Text = "PET MULTIVERSE HUB  v0.6"
 title.TextColor3 = Color3.fromRGB(50, 190, 255)
 title.TextSize = 16
 title.Font = Enum.Font.GothamBold
@@ -119,18 +119,34 @@ local function classify(line)
     return "Other Rank text"
 end
 
-local function isRankTaskText(value)
-    local lower = string.lower(value)
-    local hasNumber = string.find(lower, "%d") ~= nil
-    if not hasNumber then return false end
+local function normalizeText(value)
+    value = tostring(value or "")
+    value = value:gsub("<[^>]->", ""):gsub("&nbsp;", " ")
+    value = value:gsub("%s+", " ")
+    return value:match("^%s*(.-)%s*$") or ""
+end
 
-    local verbs = {
-        "grab ", "break ", "win ", "catch ", "use ", "mine ",
-        "make ", "open ", "collect ", "complete ", "defeat ",
-        "hatch ", "equip ", "fish "
+local function isRankTaskText(value)
+    local lower = string.lower(normalizeText(value))
+    -- Rank objectives are short imperative lines beginning with a verb and containing a target count.
+    local patterns = {
+        "^grab%s+%d+%s+.+",
+        "^break%s+%d+%s+.+",
+        "^win%s+%d+%s+.+",
+        "^catch%s+%d+%s+.+",
+        "^use%s+%d+%s+.+",
+        "^mine%s+%d+%s+.+",
+        "^make%s+%d+%s+.+",
+        "^open%s+%d+%s+.+",
+        "^collect%s+%d+%s+.+",
+        "^complete%s+%d+%s+.+",
+        "^defeat%s+%d+%s+.+",
+        "^hatch%s+%d+%s+.+",
+        "^equip%s+%d+%s+.+",
+        "^fish%s+%d+%s+.+"
     }
-    for _, verb in ipairs(verbs) do
-        if string.find(lower, verb, 1, true) then return true end
+    for _, pattern in ipairs(patterns) do
+        if string.match(lower, pattern) then return true end
     end
     return false
 end
@@ -143,7 +159,7 @@ local function classify(line)
         return "Diamond Breakables"
     elseif string.find(lower, "breakable", 1, true) then
         return "Breakables"
-    elseif string.find(lower, "big chest", 1, true) then
+    elseif string.find(lower, "big chest", 1, true) or string.find(lower, "chests", 1, true) then
         return "Big chests"
     elseif string.find(lower, "knockdown", 1, true) or string.find(lower, "alley", 1, true) then
         return "Knockdown Alley"
@@ -162,52 +178,21 @@ local function classify(line)
 end
 
 local function scan()
-    -- Find the actual Rank Rewards title first. Never scan unrelated game UI.
-    local titleObjects = {}
-    for _, obj in ipairs(playerGui:GetDescendants()) do
-        if obj:IsA("TextLabel") or obj:IsA("TextButton") then
-            local value = string.lower(tostring(obj.Text or "")):gsub("%s+", " ")
-            if string.find(value, "rank rewards", 1, true) then
-                table.insert(titleObjects, obj)
-            end
-        end
-    end
-
-    local bestRoot = nil
-    local bestCount = 0
-    for _, titleObject in ipairs(titleObjects) do
-        local node = titleObject.Parent
-        for _ = 1, 10 do
-            if not node then break end
-            local count = 0
-            for _, child in ipairs(node:GetDescendants()) do
-                if child:IsA("TextLabel") or child:IsA("TextButton") then
-                    local value = tostring(child.Text or ""):gsub("%s+", " ")
-                    if #value <= 180 and isRankTaskText(value) then
-                        count = count + 1
-                    end
-                end
-            end
-            if count > bestCount then
-                bestCount = count
-                bestRoot = node
-            end
-            node = node.Parent
-        end
-    end
-
-    if not bestRoot or bestCount == 0 then
-        return {}, false
-    end
-
+    -- Do not depend on the title's parent hierarchy: some game UI frameworks
+    -- place the title and objective labels in separate nested containers.
     local found = {}
     local seen = {}
-    for _, obj in ipairs(bestRoot:GetDescendants()) do
-        if obj:IsA("TextLabel") or obj:IsA("TextButton") then
-            local value = tostring(obj.Text or ""):gsub("%s+", " ")
-            if #value <= 180 and isRankTaskText(value) and not seen[value] then
-                seen[value] = true
-                table.insert(found, {text = value, category = classify(value)})
+    local roots = {playerGui}
+    pcall(function() table.insert(roots, coreGui) end)
+
+    for _, root in ipairs(roots) do
+        for _, obj in ipairs(root:GetDescendants()) do
+            if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+                local value = normalizeText(obj.Text)
+                if #value <= 180 and isRankTaskText(value) and not seen[value] then
+                    seen[value] = true
+                    table.insert(found, {text = value, category = classify(value)})
+                end
             end
         end
     end
@@ -216,7 +201,7 @@ local function scan()
         if a.category == b.category then return a.text < b.text end
         return a.category < b.category
     end)
-    return found, true
+    return found
 end
 
 local enabled = false
@@ -283,7 +268,7 @@ local function updateScan()
     end
     results.Text = table.concat(lines, "\n")
 
-    print("[PET MULTIVERSE HUB v0.5] Rank task scan:")
+    print("[PET MULTIVERSE HUB v0.6] Rank task scan:")
     for _, item in ipairs(tasks) do
         print("[" .. item.category .. "] " .. item.text)
     end
@@ -322,4 +307,4 @@ task.spawn(function()
     end
 end)
 
-print("PET MULTIVERSE HUB v0.5 loaded - Rank Rewards panel-only task scan")
+print("PET MULTIVERSE HUB v0.6 loaded - objective-line detection")
