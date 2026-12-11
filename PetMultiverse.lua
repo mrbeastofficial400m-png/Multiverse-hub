@@ -1,4 +1,4 @@
--- PET MULTIVERSE HUB v0.6
+-- PET MULTIVERSE HUB v0.7
 -- Rank task detector + cautious Rank Rewards auto-claim.
 -- Objective completion is not automated until the game's actual UI controls are verified.
 
@@ -29,7 +29,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -55, 0, 40)
 title.Position = UDim2.fromOffset(12, 0)
 title.BackgroundTransparency = 1
-title.Text = "PET MULTIVERSE HUB  v0.6"
+title.Text = "PET MULTIVERSE HUB  v0.7"
 title.TextColor3 = Color3.fromRGB(50, 190, 255)
 title.TextSize = 16
 title.Font = Enum.Font.GothamBold
@@ -178,30 +178,56 @@ local function classify(line)
 end
 
 local function scan()
-    -- Do not depend on the title's parent hierarchy: some game UI frameworks
-    -- place the title and objective labels in separate nested containers.
-    local found = {}
-    local seen = {}
-    local roots = {playerGui}
-    pcall(function() table.insert(roots, coreGui) end)
+    local found, seen = {}, {}
+    local diagnostics = {}
+    local roots = {}
 
-    for _, root in ipairs(roots) do
-        for _, obj in ipairs(root:GetDescendants()) do
-            if obj:IsA("TextLabel") or obj:IsA("TextButton") then
-                local value = normalizeText(obj.Text)
-                if #value <= 180 and isRankTaskText(value) and not seen[value] then
-                    seen[value] = true
-                    table.insert(found, {text = value, category = classify(value)})
+    local function addRoot(root, label)
+        if root then
+            for _, item in ipairs(roots) do
+                if item.object == root then return end
+            end
+            table.insert(roots, {object = root, label = label})
+        end
+    end
+
+    addRoot(playerGui, "PlayerGui")
+    addRoot(coreGui, "CoreGui")
+    pcall(function()
+        if gethui then addRoot(gethui(), "gethui") end
+    end)
+
+    local totalText, matched = 0, 0
+    for _, rootInfo in ipairs(roots) do
+        local rootCount = 0
+        local ok, descendants = pcall(function() return rootInfo.object:GetDescendants() end)
+        if ok then
+            for _, obj in ipairs(descendants) do
+                if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+                    local value = normalizeText(obj.Text)
+                    if value ~= "" then
+                        totalText = totalText + 1
+                        rootCount = rootCount + 1
+                        if #diagnostics < 12 then
+                            table.insert(diagnostics, "[" .. rootInfo.label .. "] " .. string.sub(value, 1, 90))
+                        end
+                        if #value <= 180 and isRankTaskText(value) and not seen[value] then
+                            seen[value] = true
+                            matched = matched + 1
+                            table.insert(found, {text = value, category = classify(value)})
+                        end
+                    end
                 end
             end
         end
+        table.insert(diagnostics, 1, rootInfo.label .. " text objects: " .. tostring(rootCount))
     end
 
     table.sort(found, function(a, b)
         if a.category == b.category then return a.text < b.text end
         return a.category < b.category
     end)
-    return found
+    return found, totalText, diagnostics
 end
 
 local enabled = false
@@ -268,7 +294,7 @@ local function updateScan()
     end
     results.Text = table.concat(lines, "\n")
 
-    print("[PET MULTIVERSE HUB v0.6] Rank task scan:")
+    print("[PET MULTIVERSE HUB v0.7] Rank task scan:")
     for _, item in ipairs(tasks) do
         print("[" .. item.category .. "] " .. item.text)
     end
@@ -307,4 +333,4 @@ task.spawn(function()
     end
 end)
 
-print("PET MULTIVERSE HUB v0.6 loaded - objective-line detection")
+print("PET MULTIVERSE HUB v0.7 loaded - GUI text diagnostics")
