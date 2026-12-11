@@ -1,4 +1,4 @@
--- PET MULTIVERSE HUB v0.7
+-- PET MULTIVERSE HUB v0.8
 -- Rank task detector + cautious Rank Rewards auto-claim.
 -- Objective completion is not automated until the game's actual UI controls are verified.
 
@@ -29,7 +29,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -55, 0, 40)
 title.Position = UDim2.fromOffset(12, 0)
 title.BackgroundTransparency = 1
-title.Text = "PET MULTIVERSE HUB  v0.7"
+title.Text = "PET MULTIVERSE HUB  v0.8"
 title.TextColor3 = Color3.fromRGB(50, 190, 255)
 title.TextSize = 16
 title.Font = Enum.Font.GothamBold
@@ -180,54 +180,95 @@ end
 local function scan()
     local found, seen = {}, {}
     local diagnostics = {}
-    local roots = {}
+    local totalText = 0
 
-    local function addRoot(root, label)
-        if root then
-            for _, item in ipairs(roots) do
-                if item.object == root then return end
+    -- The Scout report confirmed the live Rank UI hierarchy:
+    -- PlayerGui.Main.HUD.Quests.RankQuest1..4.Quest
+    local rankGui = playerGui:FindFirstChild("Main")
+    local hud = rankGui and rankGui:FindFirstChild("HUD")
+    local quests = hud and hud:FindFirstChild("Quests")
+    local rankLabel = quests and quests:FindFirstChild("Spacer1")
+        and quests.Spacer1:FindFirstChild("Rank")
+    local rankText = rankLabel and normalizeText(rankLabel.Text) or ""
+
+    if quests then
+        for i = 1, 4 do
+            local questFrame = quests:FindFirstChild("RankQuest" .. tostring(i))
+            local questLabel = questFrame and questFrame:FindFirstChild("Quest")
+            local value = questLabel and normalizeText(questLabel.Text) or ""
+            local stateLabel = questFrame and questFrame:FindFirstChild("NotStarted")
+            local stateText = stateLabel and normalizeText(stateLabel.Text) or ""
+
+            if value ~= "" then
+                totalText = totalText + 1
+                if not seen[value] then
+                    seen[value] = true
+                    table.insert(found, {
+                        text = value,
+                        category = classify(value),
+                        state = stateText,
+                        source = "RankQuest" .. tostring(i)
+                    })
+                end
+                table.insert(diagnostics,
+                    "RankQuest" .. tostring(i) .. ": " .. value
+                    .. (stateText ~= "" and (" (" .. stateText .. ")") or ""))
             end
-            table.insert(roots, {object = root, label = label})
         end
+    else
+        table.insert(diagnostics, "Rank UI path not found: Main/HUD/Quests")
     end
 
-    addRoot(playerGui, "PlayerGui")
-    addRoot(coreGui, "CoreGui")
-    pcall(function()
-        if gethui then addRoot(gethui(), "gethui") end
-    end)
+    -- Fallback: if the Rank panel hierarchy changes, search readable text
+    -- objects for objective lines without replacing the exact-path results.
+    if #found == 0 then
+        local roots = {}
+        local function addRoot(root, label)
+            if root then
+                for _, item in ipairs(roots) do
+                    if item.object == root then return end
+                end
+                table.insert(roots, {object = root, label = label})
+            end
+        end
 
-    local totalText, matched = 0, 0
-    for _, rootInfo in ipairs(roots) do
-        local rootCount = 0
-        local ok, descendants = pcall(function() return rootInfo.object:GetDescendants() end)
-        if ok then
-            for _, obj in ipairs(descendants) do
-                if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
-                    local value = normalizeText(obj.Text)
-                    if value ~= "" then
-                        totalText = totalText + 1
-                        rootCount = rootCount + 1
-                        if #diagnostics < 12 then
-                            table.insert(diagnostics, "[" .. rootInfo.label .. "] " .. string.sub(value, 1, 90))
-                        end
-                        if #value <= 180 and isRankTaskText(value) and not seen[value] then
-                            seen[value] = true
-                            matched = matched + 1
-                            table.insert(found, {text = value, category = classify(value)})
+        addRoot(playerGui, "PlayerGui")
+        addRoot(coreGui, "CoreGui")
+        pcall(function()
+            if gethui then addRoot(gethui(), "gethui") end
+        end)
+
+        for _, rootInfo in ipairs(roots) do
+            local ok, descendants = pcall(function()
+                return rootInfo.object:GetDescendants()
+            end)
+            if ok then
+                for _, obj in ipairs(descendants) do
+                    if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+                        local value = normalizeText(obj.Text)
+                        if value ~= "" then
+                            totalText = totalText + 1
+                            if #value <= 180 and isRankTaskText(value) and not seen[value] then
+                                seen[value] = true
+                                table.insert(found, {
+                                    text = value,
+                                    category = classify(value),
+                                    state = "",
+                                    source = rootInfo.label
+                                })
+                            end
                         end
                     end
                 end
             end
         end
-        table.insert(diagnostics, 1, rootInfo.label .. " text objects: " .. tostring(rootCount))
+        table.insert(diagnostics, "Using fallback text scan.")
     end
 
     table.sort(found, function(a, b)
-        if a.category == b.category then return a.text < b.text end
-        return a.category < b.category
+        return a.source < b.source
     end)
-    return found, totalText, diagnostics
+    return found, totalText, diagnostics, rankText
 end
 
 local enabled = false
@@ -276,7 +317,7 @@ end
 
 local function updateScan()
     local claimed = autoClaimRankRewards()
-    local tasks, totalText, diagnostics = scan()
+    local tasks, totalText, diagnostics, rankText = scan()
     if #tasks == 0 then
         status.Text = "Status: 0 tasks / " .. tostring(totalText) .. " text objects"
         if #diagnostics == 0 then
@@ -287,18 +328,18 @@ local function updateScan()
         return
     end
 
-    status.Text = "Status: " .. tostring(#tasks) .. " task(s)" .. (claimed > 0 and (" • claimed " .. tostring(claimed)) or "")
+    status.Text = "Status: " .. (rankText ~= "" and (rankText .. " • ") or "") .. tostring(#tasks) .. " task(s)" .. (claimed > 0 and (" • claimed " .. tostring(claimed)) or "")
     local lines = {}
     local limit = math.min(#tasks, 7)
     for i = 1, limit do
-        table.insert(lines, "[" .. tasks[i].category .. "] " .. tasks[i].text)
+        table.insert(lines, "[" .. tasks[i].category .. "] " .. tasks[i].text .. (tasks[i].state ~= "" and (" • " .. tasks[i].state) or ""))
     end
     if #tasks > limit then
         table.insert(lines, "... and " .. tostring(#tasks - limit) .. " more")
     end
     results.Text = table.concat(lines, "\n")
 
-    print("[PET MULTIVERSE HUB v0.7] Rank task scan:")
+    print("[PET MULTIVERSE HUB v0.8] Rank task scan:")
     for _, item in ipairs(tasks) do
         print("[" .. item.category .. "] " .. item.text)
     end
@@ -337,4 +378,4 @@ task.spawn(function()
     end
 end)
 
-print("PET MULTIVERSE HUB v0.7 loaded - GUI text diagnostics")
+print("PET MULTIVERSE HUB v0.8 loaded - RankQuest hierarchy scan")
