@@ -1,7 +1,7 @@
--- PET MULTIVERSE HUB v0.2
--- Rank Auto foundation: detects visible rank-task UI text.
--- This build is diagnostic only. It does NOT click buttons, fish, collect items,
--- invoke remotes, or claim rewards. Those actions need verified game-specific UI details.
+-- PET MULTIVERSE HUB v0.3
+-- Rank task detector and classifier.
+-- This version reads visible PlayerGui text only. It does not automate gameplay,
+-- click claim buttons, move the character, or invoke unverified game remotes.
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
@@ -17,8 +17,8 @@ gui.ResetOnSpawn = false
 gui.Parent = coreGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(310, 220)
-main.Position = UDim2.new(0.5, -155, 0.5, -110)
+main.Size = UDim2.fromOffset(350, 285)
+main.Position = UDim2.new(0.5, -175, 0.5, -142)
 main.BackgroundColor3 = Color3.fromRGB(25, 28, 40)
 main.BorderSizePixel = 0
 main.Active = true
@@ -27,19 +27,19 @@ main.Parent = gui
 Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -52, 0, 42)
+title.Size = UDim2.new(1, -55, 0, 40)
 title.Position = UDim2.fromOffset(12, 0)
 title.BackgroundTransparency = 1
-title.Text = "PET MULTIVERSE HUB"
+title.Text = "PET MULTIVERSE HUB  v0.3"
 title.TextColor3 = Color3.fromRGB(50, 190, 255)
-title.TextSize = 17
+title.TextSize = 16
 title.Font = Enum.Font.GothamBold
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = main
 
 local minimize = Instance.new("TextButton")
 minimize.Size = UDim2.fromOffset(30, 28)
-minimize.Position = UDim2.new(1, -38, 0, 7)
+minimize.Position = UDim2.new(1, -38, 0, 6)
 minimize.BackgroundColor3 = Color3.fromRGB(45, 50, 65)
 minimize.Text = "-"
 minimize.TextColor3 = Color3.new(1, 1, 1)
@@ -49,21 +49,21 @@ minimize.Parent = main
 Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 7)
 
 local toggle = Instance.new("TextButton")
-toggle.Position = UDim2.fromOffset(15, 52)
-toggle.Size = UDim2.new(1, -30, 0, 40)
+toggle.Position = UDim2.fromOffset(14, 47)
+toggle.Size = UDim2.new(1, -28, 0, 38)
 toggle.BackgroundColor3 = Color3.fromRGB(55, 60, 75)
-toggle.Text = "RANK AUTO: OFF"
+toggle.Text = "RANK AUTO: DETECT OFF"
 toggle.TextColor3 = Color3.new(1, 1, 1)
-toggle.TextSize = 15
+toggle.TextSize = 14
 toggle.Font = Enum.Font.GothamBold
 toggle.Parent = main
 Instance.new("UICorner", toggle).CornerRadius = UDim.new(0, 8)
 
 local status = Instance.new("TextLabel")
-status.Position = UDim2.fromOffset(12, 100)
-status.Size = UDim2.new(1, -24, 0, 28)
+status.Position = UDim2.fromOffset(13, 91)
+status.Size = UDim2.new(1, -26, 0, 24)
 status.BackgroundTransparency = 1
-status.Text = "Status: waiting"
+status.Text = "Status: waiting for Rank panel"
 status.TextColor3 = Color3.fromRGB(190, 195, 210)
 status.TextSize = 12
 status.Font = Enum.Font.Gotham
@@ -71,47 +71,92 @@ status.TextXAlignment = Enum.TextXAlignment.Left
 status.Parent = main
 
 local results = Instance.new("TextLabel")
-results.Position = UDim2.fromOffset(12, 130)
-results.Size = UDim2.new(1, -24, 0, 78)
-results.BackgroundTransparency = 1
-results.Text = "Detected tasks will appear here."
-results.TextColor3 = Color3.fromRGB(220, 225, 235)
-results.TextSize = 11
+results.Position = UDim2.fromOffset(13, 119)
+results.Size = UDim2.new(1, -26, 0, 151)
+results.BackgroundColor3 = Color3.fromRGB(18, 21, 31)
+results.BackgroundTransparency = 0.12
+results.Text = "Turn detection on and open Rank Rewards.\nDetected task categories will appear here."
+results.TextColor3 = Color3.fromRGB(225, 230, 240)
+results.TextSize = 12
 results.Font = Enum.Font.Gotham
 results.TextXAlignment = Enum.TextXAlignment.Left
 results.TextYAlignment = Enum.TextYAlignment.Top
 results.TextWrapped = true
 results.Parent = main
+Instance.new("UICorner", results).CornerRadius = UDim.new(0, 8)
 
-local taskWords = {
-    "catch", "fish", "lootbag", "loot bag", "minecart",
-    "tnt", "chest", "rank", "star", "reward",
-    "пойм", "рыб", "меш", "сундук", "награ", "ранг"
+local footer = Instance.new("TextLabel")
+footer.Position = UDim2.fromOffset(13, 271)
+footer.Size = UDim2.new(1, -26, 0, 12)
+footer.BackgroundTransparency = 1
+footer.Text = "Detector only • no actions are performed"
+footer.TextColor3 = Color3.fromRGB(135, 145, 165)
+footer.TextSize = 9
+footer.Font = Enum.Font.Gotham
+footer.TextXAlignment = Enum.TextXAlignment.Left
+footer.Parent = main
+
+local categories = {
+    {name = "Mine / ores", keys = {"ore", "mine site", "mine ", "mining", "добы", "руда"}},
+    {name = "Minecart / lootbags", keys = {"minecart", "lootbag", "loot bag", "вагон", "мешок"}},
+    {name = "Pets / combine", keys = {"inverted pet", "combine", "fusion", "объедин", "питом"}},
+    {name = "Knockdown Alley", keys = {"knockdown", "alley", "game win"}},
+    {name = "Breakables", keys = {"breakable", "diamond breakable", "разруш", "слом"}},
+    {name = "Big chests", keys = {"big chest", "chest", "сундук"}},
+    {name = "Potions", keys = {"potion", "tier 4", "зель"}},
+    {name = "Fishing", keys = {"fish", "fishing", "catch", "рыб", "пойм"}},
+    {name = "TNT", keys = {"tnt", "crate", "динамит"}},
 }
 
-local function collectVisibleTaskText()
+local function classify(line)
+    local lower = string.lower(line)
+    for _, category in ipairs(categories) do
+        for _, key in ipairs(category.keys) do
+            if string.find(lower, key, 1, true) then
+                return category.name
+            end
+        end
+    end
+    return "Other Rank text"
+end
+
+local function scan()
     local found = {}
     local seen = {}
 
     for _, obj in ipairs(playerGui:GetDescendants()) do
         if obj:IsA("TextLabel") or obj:IsA("TextButton") then
             local value = tostring(obj.Text or ""):gsub("%s+", " ")
-            if value ~= "" then
+            if value ~= "" and #value <= 180 then
                 local lower = string.lower(value)
-                for _, word in ipairs(taskWords) do
-                    if string.find(lower, word, 1, true) then
-                        if not seen[value] then
-                            seen[value] = true
-                            table.insert(found, value)
+                local relevant = string.find(lower, "rank", 1, true)
+                    or string.find(lower, "star", 1, true)
+                    or string.find(lower, "reward", 1, true)
+                    or string.find(lower, "claim", 1, true)
+                    or string.find(lower, "claimed", 1, true)
+                for _, category in ipairs(categories) do
+                    for _, key in ipairs(category.keys) do
+                        if string.find(lower, key, 1, true) then
+                            relevant = true
+                            break
                         end
-                        break
                     end
+                    if relevant then break end
+                end
+                if relevant and not seen[value] then
+                    seen[value] = true
+                    table.insert(found, {text = value, category = classify(value)})
                 end
             end
         end
     end
 
-    table.sort(found)
+    table.sort(found, function(a, b)
+        if a.category == b.category then
+            return a.text < b.text
+        end
+        return a.category < b.category
+    end)
     return found
 end
 
@@ -119,36 +164,39 @@ local enabled = false
 local minimized = false
 local lastScan = 0
 
-local function scan()
-    local lines = collectVisibleTaskText()
-    if #lines == 0 then
-        status.Text = "Status: no rank text detected"
-        results.Text = "Open the Rank/tasks panel in-game, then wait for a scan."
+local function updateScan()
+    local tasks = scan()
+    if #tasks == 0 then
+        status.Text = "Status: no matching Rank text found"
+        results.Text = "Open Rank Rewards while detection is ON.\nIf the panel is open, this UI text may not be exposed in PlayerGui."
         return
     end
 
-    status.Text = "Status: found " .. tostring(#lines) .. " text item(s)"
-    local shown = {}
-    for i = 1, math.min(#lines, 6) do
-        table.insert(shown, "- " .. lines[i])
+    status.Text = "Status: detected " .. tostring(#tasks) .. " text item(s)"
+    local lines = {}
+    local limit = math.min(#tasks, 7)
+    for i = 1, limit do
+        table.insert(lines, "[" .. tasks[i].category .. "] " .. tasks[i].text)
     end
-    if #lines > 6 then
-        table.insert(shown, "... +" .. tostring(#lines - 6) .. " more")
+    if #tasks > limit then
+        table.insert(lines, "... and " .. tostring(#tasks - limit) .. " more")
     end
-    results.Text = table.concat(shown, "\n")
-    print("[PET MULTIVERSE HUB] Rank UI scan:")
-    for _, line in ipairs(lines) do print(line) end
+    results.Text = table.concat(lines, "\n")
+
+    print("[PET MULTIVERSE HUB v0.3] Rank task scan:")
+    for _, item in ipairs(tasks) do
+        print("[" .. item.category .. "] " .. item.text)
+    end
 end
 
 toggle.MouseButton1Click:Connect(function()
     enabled = not enabled
     if enabled then
-        toggle.Text = "RANK AUTO: ON"
-        toggle.BackgroundColor3 = Color3.fromRGB(30, 155, 90)
-        status.Text = "Status: scanning visible task UI"
-        scan()
+        toggle.Text = "RANK AUTO: DETECT ON"
+        toggle.BackgroundColor3 = Color3.fromRGB(30, 145, 85)
+        updateScan()
     else
-        toggle.Text = "RANK AUTO: OFF"
+        toggle.Text = "RANK AUTO: DETECT OFF"
         toggle.BackgroundColor3 = Color3.fromRGB(55, 60, 75)
         status.Text = "Status: paused"
     end
@@ -159,7 +207,8 @@ minimize.MouseButton1Click:Connect(function()
     toggle.Visible = not minimized
     status.Visible = not minimized
     results.Visible = not minimized
-    main.Size = minimized and UDim2.fromOffset(310, 45) or UDim2.fromOffset(310, 220)
+    footer.Visible = not minimized
+    main.Size = minimized and UDim2.fromOffset(350, 42) or UDim2.fromOffset(350, 285)
     minimize.Text = minimized and "+" or "-"
 end)
 
@@ -167,10 +216,10 @@ task.spawn(function()
     while gui.Parent do
         if enabled and os.clock() - lastScan >= 2 then
             lastScan = os.clock()
-            scan()
+            updateScan()
         end
         task.wait(0.25)
     end
 end)
 
-print("PET MULTIVERSE HUB v0.2 loaded - task UI diagnostic mode")
+print("PET MULTIVERSE HUB v0.3 loaded - Rank task detector mode")
