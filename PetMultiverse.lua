@@ -1,7 +1,6 @@
--- PET MULTIVERSE HUB v0.3
--- Rank task detector and classifier.
--- This version reads visible PlayerGui text only. It does not automate gameplay,
--- click claim buttons, move the character, or invoke unverified game remotes.
+-- PET MULTIVERSE HUB v0.4
+-- Rank task detector + cautious Rank Rewards auto-claim.
+-- Objective completion is not automated until the game's actual UI controls are verified.
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
@@ -30,7 +29,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -55, 0, 40)
 title.Position = UDim2.fromOffset(12, 0)
 title.BackgroundTransparency = 1
-title.Text = "PET MULTIVERSE HUB  v0.3"
+title.Text = "PET MULTIVERSE HUB  v0.4"
 title.TextColor3 = Color3.fromRGB(50, 190, 255)
 title.TextSize = 16
 title.Font = Enum.Font.GothamBold
@@ -89,7 +88,7 @@ local footer = Instance.new("TextLabel")
 footer.Position = UDim2.fromOffset(13, 271)
 footer.Size = UDim2.new(1, -26, 0, 12)
 footer.BackgroundTransparency = 1
-footer.Text = "Detector only • no actions are performed"
+footer.Text = "Task scan + Rank reward auto-claim"
 footer.TextColor3 = Color3.fromRGB(135, 145, 165)
 footer.TextSize = 9
 footer.Font = Enum.Font.Gotham
@@ -163,16 +162,57 @@ end
 local enabled = false
 local minimized = false
 local lastScan = 0
+local claimedButtons = setmetatable({}, {__mode = "k"})
+
+local function hasRankRewardContext(button)
+    local node = button
+    for _ = 1, 8 do
+        if not node then break end
+        local name = string.lower(tostring(node.Name or ""))
+        local text = ""
+        if node:IsA("TextLabel") or node:IsA("TextButton") then
+            text = string.lower(tostring(node.Text or ""))
+        end
+        if string.find(name, "rank", 1, true)
+            or string.find(name, "reward", 1, true)
+            or string.find(text, "rank", 1, true)
+            or string.find(text, "reward", 1, true) then
+            return true
+        end
+        node = node.Parent
+    end
+    return false
+end
+
+local function autoClaimRankRewards()
+    local clicked = 0
+    for _, obj in ipairs(playerGui:GetDescendants()) do
+        if obj:IsA("TextButton") and obj.Visible and obj.Active and not claimedButtons[obj] then
+            local label = string.lower(tostring(obj.Text or "")):gsub("%s+", " ")
+            local isClaim = label == "claim" or label == "claim reward"
+                or label == "collect" or label == "collect reward"
+            local alreadyClaimed = string.find(label, "claimed", 1, true)
+                or string.find(label, "collected", 1, true)
+            if isClaim and not alreadyClaimed and hasRankRewardContext(obj) then
+                claimedButtons[obj] = true
+                local ok = pcall(function() obj:Activate() end)
+                if ok then clicked = clicked + 1 end
+            end
+        end
+    end
+    return clicked
+end
 
 local function updateScan()
+    local claimed = autoClaimRankRewards()
     local tasks = scan()
     if #tasks == 0 then
-        status.Text = "Status: no matching Rank text found"
+        status.Text = claimed > 0 and ("Status: claimed " .. tostring(claimed) .. " reward(s)") or "Status: no matching Rank text found"
         results.Text = "Open Rank Rewards while detection is ON.\nIf the panel is open, this UI text may not be exposed in PlayerGui."
         return
     end
 
-    status.Text = "Status: detected " .. tostring(#tasks) .. " text item(s)"
+    status.Text = "Status: " .. tostring(#tasks) .. " text item(s)" .. (claimed > 0 and (" • claimed " .. tostring(claimed)) or "")
     local lines = {}
     local limit = math.min(#tasks, 7)
     for i = 1, limit do
@@ -183,7 +223,7 @@ local function updateScan()
     end
     results.Text = table.concat(lines, "\n")
 
-    print("[PET MULTIVERSE HUB v0.3] Rank task scan:")
+    print("[PET MULTIVERSE HUB v0.4] Rank task scan:")
     for _, item in ipairs(tasks) do
         print("[" .. item.category .. "] " .. item.text)
     end
@@ -222,4 +262,4 @@ task.spawn(function()
     end
 end)
 
-print("PET MULTIVERSE HUB v0.3 loaded - Rank task detector mode")
+print("PET MULTIVERSE HUB v0.4 loaded - task scan + cautious Rank reward auto-claim")
