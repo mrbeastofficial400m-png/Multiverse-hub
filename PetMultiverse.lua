@@ -276,14 +276,18 @@ end
 
 local function updateScan()
     local claimed = autoClaimRankRewards()
-    local tasks = scan()
+    local tasks, totalText, diagnostics = scan()
     if #tasks == 0 then
-        status.Text = claimed > 0 and ("Status: claimed " .. tostring(claimed) .. " reward(s)") or "Status: no matching Rank text found"
-        results.Text = "Open Rank Rewards while detection is ON.\nIf the panel is open, this UI text may not be exposed in PlayerGui."
+        status.Text = "Status: 0 tasks / " .. tostring(totalText) .. " text objects"
+        if #diagnostics == 0 then
+            results.Text = "No readable text labels found in PlayerGui / CoreGui / gethui."
+        else
+            results.Text = table.concat(diagnostics, "\n")
+        end
         return
     end
 
-    status.Text = "Status: " .. tostring(#tasks) .. " text item(s)" .. (claimed > 0 and (" • claimed " .. tostring(claimed)) or "")
+    status.Text = "Status: " .. tostring(#tasks) .. " task(s)" .. (claimed > 0 and (" • claimed " .. tostring(claimed)) or "")
     local lines = {}
     local limit = math.min(#tasks, 7)
     for i = 1, limit do
