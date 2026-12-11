@@ -1,5 +1,6 @@
 -- MinecartAuto.lua | Pet Multiverse
--- Visible client-side helper: detects nearby collidable obstacles and activates Jump!
+-- Client-side visible obstacle detection. No remotes or server-side reward manipulation.
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
@@ -18,8 +19,8 @@ pcall(function() gui.Parent = CoreGui end)
 if not gui.Parent then gui.Parent = player:WaitForChild("PlayerGui") end
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(190, 62)
-frame.Position = UDim2.new(0, 18, 0.55, -31)
+frame.Size = UDim2.fromOffset(205, 66)
+frame.Position = UDim2.new(0, 18, 0.55, -33)
 frame.BackgroundColor3 = Color3.fromRGB(28,31,40)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -27,8 +28,8 @@ frame.Parent = gui
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0,10)
 
 local button = Instance.new("TextButton")
-button.Size = UDim2.new(1,-12,0,34)
-button.Position = UDim2.fromOffset(6,6)
+button.Size = UDim2.new(1,-12,0,36)
+button.Position = UDim2.fromOffset(6,5)
 button.BackgroundColor3 = Color3.fromRGB(170,55,55)
 button.TextColor3 = Color3.new(1,1,1)
 button.Font = Enum.Font.GothamBold
@@ -40,13 +41,13 @@ Instance.new("UICorner", button).CornerRadius = UDim.new(0,8)
 
 local status = Instance.new("TextLabel")
 status.Size = UDim2.new(1,-12,0,16)
-status.Position = UDim2.fromOffset(6,42)
+status.Position = UDim2.fromOffset(6,44)
 status.BackgroundTransparency = 1
 status.TextColor3 = Color3.fromRGB(215,220,230)
 status.Font = Enum.Font.Gotham
 status.TextSize = 10
 status.TextXAlignment = Enum.TextXAlignment.Left
-status.Text = "Waiting for Minecart..."
+status.Text = "Tap AUTO to start"
 status.Parent = frame
 
 local dragging, dragStart, startPos = false
@@ -65,20 +66,26 @@ UIS.InputChanged:Connect(function(input)
     end
 end)
 
-local active, lastJump, lastScan = false, 0, 0
-local COOLDOWN, INTERVAL = 1.25, 0.08
+local active = false
+local lastJump = 0
+local lastScan = 0
+local armed = true
 local cachedButton
+local COOLDOWN = 0.75
+local SCAN_INTERVAL = 0.04
 
 local function getJumpButton()
-    if cachedButton and cachedButton.Parent then return cachedButton end
+    if cachedButton and cachedButton.Parent and cachedButton.Visible then return cachedButton end
     cachedButton = nil
-    for _, root in ipairs({player:FindFirstChildOfClass("PlayerGui"), CoreGui}) do
+    local roots = {player:FindFirstChildOfClass("PlayerGui"), CoreGui}
+    for _, root in ipairs(roots) do
         if root then
             for _, obj in ipairs(root:GetDescendants()) do
-                if obj:IsA("TextButton") or obj:IsA("ImageButton") then
+                if (obj:IsA("TextButton") or obj:IsA("ImageButton")) and obj.Visible and obj.Active then
                     local txt = ""
                     pcall(function() txt = tostring(obj.Text) end)
-                    if string.find(string.lower(txt), "jump", 1, true) then
+                    local label = string.lower(txt .. " " .. obj.Name)
+                    if string.find(label, "jump", 1, true) then
                         cachedButton = obj
                         return obj
                     end
@@ -88,43 +95,71 @@ local function getJumpButton()
     end
 end
 
-local function jump()
-    if os.clock()-lastJump < COOLDOWN then return end
+local function doJump()
+    if os.clock() - lastJump < COOLDOWN then return false end
     local b = getJumpButton()
+    local fired = false
     if b then
-        local ok = pcall(function() b:Activate() end)
-        if ok then lastJump=os.clock(); status.Text="Jump activated"; return end
+        fired = pcall(function() b:Activate() end)
     end
-    local char = player.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum and hum.Health > 0 then hum.Jump=true; lastJump=os.clock(); status.Text="Jump input sent"
-    else status.Text="Jump button not found" end
+    if not fired then
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 then
+            fired = pcall(function()
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                hum.Jump = true
+            end)
+        end
+    end
+    if fired then
+        lastJump = os.clock()
+        status.Text = "Jump sent"
+        return true
+    end
+    status.Text = "Can't activate Jump"
+    return false
+end
+
+local function isTrackOrFloor(part)
+    local n = string.lower(part.Name)
+    return string.find(n,"rail",1,true)
+        or string.find(n,"track",1,true)
+        or string.find(n,"ground",1,true)
+        or string.find(n,"floor",1,true)
 end
 
 local function obstacleAhead(char, root, hum)
-    local vel = root.AssemblyLinearVelocity
-    local dir = Vector3.new(vel.X,0,vel.Z)
-    if dir.Magnitude < 1.5 then
-        dir = Vector3.new(hum.MoveDirection.X,0,hum.MoveDirection.Z)
+    local velocity = root.AssemblyLinearVelocity
+    local dir = Vector3.new(velocity.X, 0, velocity.Z)
+    local speed = dir.Magnitude
+    if speed < 2 then
+        local look = root.CFrame.LookVector
+        dir = Vector3.new(look.X, 0, look.Z)
+        speed = dir.Magnitude
     end
-    if dir.Magnitude < 0.1 then
-        dir = Vector3.new(root.CFrame.LookVector.X,0,root.CFrame.LookVector.Z)
-    end
-    if dir.Magnitude < 0.1 then return false end
+    if dir.Magnitude < 0.05 then return false end
     dir = dir.Unit
+
+    -- Look farther ahead and trigger based on travel time, not a fixed 8-stud ray.
+    local lookAhead = math.clamp(speed * 0.9 + 12, 18, 42)
+    local triggerDistance = math.clamp(speed * 0.42 + 3.5, 7, 17)
+
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = {char}
     params.IgnoreWater = true
-    for _, h in ipairs({0.7,1.5,2.3}) do
-        local hit = workspace:Raycast(root.Position+Vector3.new(0,h,0),dir*8,params)
-        if hit and hit.Distance > 2.5 and hit.Instance.CanCollide then
-            local n = string.lower(hit.Instance.Name)
-            if not (string.find(n,"rail",1,true) or string.find(n,"track",1,true) or string.find(n,"ground",1,true)) then
-                return true, hit.Distance
-            end
+
+    local nearest
+    for _, height in ipairs({0.8, 1.6, 2.4}) do
+        local origin = root.Position + Vector3.new(0, height, 0)
+        local hit = workspace:Raycast(origin, dir * lookAhead, params)
+        if hit and hit.Instance and hit.Instance:IsA("BasePart")
+            and hit.Instance.CanCollide and not isTrackOrFloor(hit.Instance) then
+            if not nearest or hit.Distance < nearest then nearest = hit.Distance end
         end
     end
+    if nearest then return true, nearest, triggerDistance end
     return false
 end
 
@@ -132,19 +167,36 @@ button.Activated:Connect(function()
     active = not active
     button.Text = active and "AUTO MINECART: ON" or "AUTO MINECART: OFF"
     button.BackgroundColor3 = active and Color3.fromRGB(45,145,85) or Color3.fromRGB(170,55,55)
-    status.Text = active and "Scanning for obstacles..." or "Paused"
+    status.Text = active and "Watching track..." or "Paused"
+    armed = true
 end)
 
 RunService.Heartbeat:Connect(function()
-    if not active or os.clock()-lastScan < INTERVAL then return end
-    lastScan=os.clock()
-    local char=player.Character
-    local hum=char and char:FindFirstChildOfClass("Humanoid")
-    local root=char and char:FindFirstChild("HumanoidRootPart")
-    if not hum or not root or hum.Health<=0 then status.Text="Waiting for character..."; return end
-    local found, dist=obstacleAhead(char,root,hum)
-    if found then status.Text=string.format("Obstacle %.1f studs ahead",dist); jump()
-    else status.Text="Scanning ahead..." end
+    if not active or os.clock() - lastScan < SCAN_INTERVAL then return end
+    lastScan = os.clock()
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not hum or not root or hum.Health <= 0 then
+        status.Text = "Waiting for cart/character"
+        return
+    end
+
+    local found, distance, trigger = obstacleAhead(char, root, hum)
+    if not found then
+        armed = true
+        status.Text = "Track clear"
+        return
+    end
+
+    if distance > trigger + 5 then
+        armed = true
+        status.Text = string.format("Obstacle %.0f studs", distance)
+    elseif distance <= trigger and armed then
+        if doJump() then armed = false end
+    else
+        status.Text = string.format("Obstacle close: %.1f", distance)
+    end
 end)
 
 print("[MinecartAuto] Loaded. Toggle AUTO MINECART to start.")
