@@ -97,6 +97,7 @@ local keys = {"balloon","ball","target","duck","bottle","can","plate","clown","d
 local function scanNow()
     local lines = {
         "CARNIVAL TARGET REPORT",
+        "SCOUT BUILD: CARNIVAL-NEARBY-03",
         "Place: " .. tostring(game.PlaceId) .. " | " .. game.Name,
         "Center: Area14 CarnivalMinigame (-1742.3, 29.8, -146.9)",
         "Read-only scan. No remotes invoked and no modules executed.",
@@ -155,6 +156,10 @@ end
 
 scan.MouseButton1Click:Connect(function()
     scan.Text = "SCANNING..."
+    status.Text = "Scanning Workspace around Carnival..."
+    output.Text = "Building fresh report..."
+    report = ""
+    task.wait()
     scanNow()
     scan.Text = "SCAN NEARBY"
 end)
@@ -164,7 +169,7 @@ copy.MouseButton1Click:Connect(function()
     local clip = setclipboard or toclipboard or (syn and syn.write_clipboard)
     if type(clip) == "function" then
         local ok = pcall(clip, report)
-        if ok then status.Text = "COPIED! Paste it here."; return end
+        if ok then status.Text = "COPIED BUILD 03! Paste the report here."; return end
     end
     output:CaptureFocus()
     output.CursorPosition = #output.Text + 1
