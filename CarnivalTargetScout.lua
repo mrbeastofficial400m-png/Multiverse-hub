@@ -55,7 +55,7 @@ close.Parent = frame
 close.MouseButton1Click:Connect(function() gui:Destroy() end)
 
 local scan = Instance.new("TextButton")
-scan.Size = UDim2.fromOffset(145, 32)
+scan.Size = UDim2.fromOffset(150, 36)
 scan.Position = UDim2.fromOffset(12, 46)
 scan.Text = "SCAN TARGETS"
 scan.Font = Enum.Font.GothamBold
@@ -65,8 +65,8 @@ scan.BackgroundColor3 = Color3.fromRGB(45, 125, 85)
 scan.Parent = frame
 
 local copy = Instance.new("TextButton")
-copy.Size = UDim2.fromOffset(125, 36)
-copy.Position = UDim2.fromOffset(165, 44)
+copy.Size = UDim2.fromOffset(150, 36)
+copy.Position = UDim2.fromOffset(172, 46)
 copy.Text = "COPY REPORT"
 copy.Font = Enum.Font.GothamBold
 copy.TextSize = 12
@@ -79,8 +79,8 @@ copy.Parent = frame
 Instance.new("UICorner", copy).CornerRadius = UDim.new(0, 6)
 
 local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -315, 0, 32)
-status.Position = UDim2.fromOffset(300, 46)
+status.Size = UDim2.new(1, -345, 0, 32)
+status.Position = UDim2.fromOffset(335, 46)
 status.BackgroundTransparency = 1
 status.Text = "GUI ready"
 status.TextColor3 = Color3.fromRGB(210,215,225)
@@ -90,7 +90,7 @@ status.TextXAlignment = Enum.TextXAlignment.Left
 status.Parent = frame
 
 local output = Instance.new("TextBox")
-output.Size = UDim2.new(1, -24, 1, -94)
+output.Size = UDim2.new(1, -24, 1, -142)
 output.Position = UDim2.fromOffset(12, 84)
 output.BackgroundColor3 = Color3.fromRGB(13, 16, 22)
 output.TextColor3 = Color3.fromRGB(225, 230, 238)
