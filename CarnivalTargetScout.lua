@@ -64,9 +64,19 @@ scan.TextColor3 = Color3.new(1,1,1)
 scan.BackgroundColor3 = Color3.fromRGB(45, 125, 85)
 scan.Parent = frame
 
+local copy = Instance.new("TextButton")
+copy.Size = UDim2.fromOffset(105, 32)
+copy.Position = UDim2.fromOffset(165, 46)
+copy.Text = "COPY TEXT"
+copy.Font = Enum.Font.GothamBold
+copy.TextSize = 12
+copy.TextColor3 = Color3.new(1,1,1)
+copy.BackgroundColor3 = Color3.fromRGB(65, 90, 145)
+copy.Parent = frame
+
 local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -175, 0, 32)
-status.Position = UDim2.fromOffset(168, 46)
+status.Size = UDim2.new(1, -290, 0, 32)
+status.Position = UDim2.fromOffset(280, 46)
 status.BackgroundTransparency = 1
 status.Text = "GUI ready"
 status.TextColor3 = Color3.fromRGB(210,215,225)
@@ -158,6 +168,23 @@ scan.MouseButton1Click:Connect(function()
     if not ok then
         status.Text = "Scan error"
         output.Text = "Error: "..tostring(err)
+    end
+end)
+
+copy.MouseButton1Click:Connect(function()
+    local copied = false
+    pcall(function()
+        if setclipboard then
+            setclipboard(output.Text)
+            copied = true
+        end
+    end)
+    if copied then
+        status.Text = "Report copied!"
+    else
+        output:CaptureFocus()
+        output.CursorPosition = 1
+        status.Text = "Select text in report and copy manually"
     end
 end)
 print("[CarnivalTargetScout] GUI loaded")
